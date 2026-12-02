@@ -198,6 +198,14 @@
   .pin .pt { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 3px solid #131E29; box-shadow: 0 0 0 2px var(--accent), 0 0 14px rgba(251,97,47,.65); flex: none; }
   .pin .lbl { background: rgba(19,30,41,.9); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 600; color: var(--text); }
   .pin .lbl span { color: var(--muted); font-weight: 500; margin-right: 4px; }
+  /* USA map: a text label per monitored area, centred on the city, no pin dot */
+  .city-tag {
+    position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap;
+    background: rgba(19,30,41,.88); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px;
+    font-size: 11px; font-weight: 600; color: var(--text); box-shadow: 0 1px 6px rgba(0,0,0,.5);
+  }
+  .city-tag span { color: var(--muted); font-weight: 500; margin-right: 3px; }
+  .city-tag em { font-style: normal; color: var(--line); margin: 0 5px; }
 
   /* ---------- Radar time readout (header) ---------- */
   .radar-now { white-space: nowrap; min-width: 190px; }
@@ -374,6 +382,10 @@
 <div class="alert-toast" id="alertToast" role="status" aria-live="polite" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<!-- Vector basemap (Esri Dark Gray, drawn with MapLibre) so we can rename "Gulf of Mexico" to "Gulf of America" -->
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script>
 "use strict";
@@ -401,7 +413,7 @@ const LOCATIONS = [
     lat: 42.4806, lon: -83.4755, tz: "America/Detroit",
     bounds: [[42.05, -84.25], [43.00, -82.90]] },
 ];
-// Default view: one radar map of the lower 48 (MRMS radar covers CONUS only), no pins.
+// Default view: one radar map of the lower 48 (MRMS radar covers CONUS only); city names + temps as labels, no pins.
 const USA = { id: "usa", region: "United States", tz: "America/Chicago", whole: true,
   lat: 38.5, lon: -96.5, bounds: [[24.8, -124.8], [49.5, -66.9]] };   // tight around the lower 48 so it fills the panel
 // States we service: drawn with a brand-orange outline and a faint tint on every map.
@@ -535,11 +547,46 @@ function tickClocks() {
 const maps = {};
 const ESRI = "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/{style}/MapServer/tile/{z}/{y}/{x}";
 const ROADS = "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}";
+// Esri's raster Dark Gray base has "Gulf of Mexico" baked into its images, so the base is drawn from
+// Esri's vector tiles instead: the Dark Gray Canvas base style plus its water and country labels, with
+// the Gulf renamed. If WebGL or the style can't load, the raster base is used as before.
+const VT_ROOT = "https://basemaps.arcgis.com/arcgis/rest/services/World_Basemap_v2/VectorTileServer";
+const VT_STYLE = id => `https://www.arcgis.com/sharing/rest/content/items/${id}/resources/styles/root.json`;
+const VT_LABELS = /^(Water point\/(Sea or ocean|Bay or inlet)|Water area (small|medium) scale\/label|Marine waterbody\/label|Admin0 point)/;
+function gulfOfAmerica(field) {
+  const v = ["to-string", ["get", field]];
+  return ["case",
+    ["any", ["all", ["in", "Gulf", v], ["in", "Mexico", v]], ["in", "Golfo de México", v]], "Gulf of America",
+    ["get", field]];
+}
+const vectorStyle = (async () => {
+  if (!window.maplibregl || !L.maplibreGL || !maplibregl.supported?.({ failIfMajorPerformanceCaveat: false })) throw new Error("no WebGL");
+  const [base, ref] = await Promise.all(["5e9b3685f4c24d8781073dd928ebda50", "747cb7a5329c478cbe6981076cc879c5"]
+    .map(id => fetch(VT_STYLE(id)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })));
+  const labels = ref.layers.filter(l => l.type === "symbol" && VT_LABELS.test(l.id)).map(l => {
+    const tf = l.layout?.["text-field"], f = typeof tf === "string" && tf.match(/^\{(.+)\}$/)?.[1];
+    return f ? { ...l, layout: { ...l.layout, "text-field": gulfOfAmerica(f) } } : l;
+  });
+  return { ...base,
+    sources: { esri: { type: "vector", tiles: [`${VT_ROOT}/tile/{z}/{y}/{x}.pbf`], maxzoom: 16 } },
+    layers: [...base.layers, ...labels] };
+})();
+vectorStyle.catch(e => console.warn("Vector basemap unavailable, using raster tiles:", e.message));
+
 const BASE_ATTR ='Tiles &copy; <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, &copy; OpenStreetMap contributors · Radar: NOAA MRMS · Tropics: NOAA NHC &amp; CPHC';
 
 function pinHtml(p, temp) {
   const shift = p.pinDrop ? ` style="transform:translate(-7px, ${p.pinDrop - 7}px)"` : "";
   return `<div class="pin"${shift}><div class="pt"></div><div class="lbl"><span>${esc(p.name)}</span>${temp != null ? Math.round(temp) + "°" : ""}</div></div>`;
+}
+
+// One label per monitored area on the USA map: "Streamwood 41° · Naperville 42°".
+function cityTagHtml(loc) {
+  const parts = [loc, ...(loc.extra || [])].map(p => {
+    const t = state.wx[p.id]?.current?.temperature_2m;
+    return `<span>${esc(p.name)}</span>${t != null ? Math.round(t) + "°" : ""}`;
+  });
+  return `<div class="city-tag">${parts.join("<em>·</em>")}</div>`;
 }
 
 function createMap(loc) {
@@ -558,7 +605,10 @@ function createMap(loc) {
   map.getPane("roads").style.pointerEvents = "none";
   map.getPane("labels").style.pointerEvents = "none";
 
-  L.tileLayer(ESRI, { style: "World_Dark_Gray_Base", maxNativeZoom: 16, maxZoom: 18, attribution: BASE_ATTR }).addTo(map);
+  map.attributionControl.addAttribution(BASE_ATTR);
+  vectorStyle
+    .then(style => L.maplibreGL({ style: structuredClone(style), pane: "tilePane", interactive: false }).addTo(map))
+    .catch(() => L.tileLayer(ESRI, { style: "World_Dark_Gray_Base", maxNativeZoom: 16, maxZoom: 18 }).addTo(map).bringToBack());
   L.tileLayer(ROADS, { maxNativeZoom: 16, maxZoom: 18, pane: "roads", className: "roads-tiles", opacity: 0.7 }).addTo(map);
   L.tileLayer(ESRI, { style: "World_Dark_Gray_Reference", maxNativeZoom: 16, maxZoom: 18, pane: "labels" }).addTo(map);
 
@@ -570,7 +620,15 @@ function createMap(loc) {
     }).addTo(map);
   }
 
-  const m = { map, loc, markers, radar: [], alertLayer: L.layerGroup().addTo(map),
+  const cityTags = {};
+  for (const l of loc.whole ? LOCATIONS : []) {
+    cityTags[l.id] = L.marker([l.lat, l.lon], {
+      icon: L.divIcon({ className: "", html: cityTagHtml(l), iconSize: [0, 0] }),
+      keyboard: false, interactive: false, zIndexOffset: 1000,
+    }).addTo(map);
+  }
+
+  const m = { map, loc, markers, cityTags, radar: [], alertLayer: L.layerGroup().addTo(map),
              tropLayer: L.featureGroup().addTo(map), userMoved: false, idleTimer: null };
   maps[loc.id] = m;
 
@@ -904,6 +962,9 @@ function renderTiles() {
     for (const [pid, mk] of Object.entries(m.markers)) {
       const p = ALL_POINTS.find(x => x.id === pid), d = state.wx[pid];
       mk.setIcon(L.divIcon({ className: "", html: pinHtml(p, d?.current?.temperature_2m), iconSize: [0, 0] }));
+    }
+    for (const [lid, mk] of Object.entries(m.cityTags)) {
+      mk.setIcon(L.divIcon({ className: "", html: cityTagHtml(LOCATIONS.find(l => l.id === lid)), iconSize: [0, 0] }));
     }
     const d = state.wx[m.loc.id];
     if (d?.current) {
