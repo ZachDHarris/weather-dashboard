@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ezee Fiber Weather Board</title>
-<meta name="description" content="Live NEXRAD radar, current conditions, and NWS alerts for Houston, Albuquerque, Santa Fe, Kent, Salem, Streamwood/Naperville, and Novi.">
+<meta name="description" content="Live NEXRAD radar, current conditions, NWS alerts and NHC/CPHC tropical storms for Houston, Albuquerque, Santa Fe, Kent, Salem, Streamwood/Naperville, and Novi.">
 <meta name="theme-color" content="#454545">
 <link rel="icon" href="assets/ezee-mark.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://api.fontshare.com">
@@ -204,6 +204,47 @@
   .radar-now b { color: var(--text); font-weight: 600; }
   .radar-now b.latest { color: var(--accent); }
 
+  /* ---------- Tropics (NHC / CPHC) ---------- */
+  .trop-meta { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .trop-chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
+    background: rgba(255,255,255,.06); border: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--text);
+  }
+  .trop-chip:hover { border-color: var(--accent); }
+  .trop-chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+  .trop-chip span { color: var(--muted); font-weight: 500; }
+  .trop-btn {
+    flex: none; background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; cursor: pointer;
+    color: var(--muted); font-size: 11px; font-weight: 600; padding: 2px 8px;
+  }
+  .trop-btn:hover { color: var(--text); border-color: var(--accent); }
+  .trop-btn[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: rgba(251,97,47,.14); }
+  .storm-ico { position: relative; transform: translate(-50%, -50%); width: 0; height: 0; }
+  .storm-ico svg, .storm-ico .dotp {
+    position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+  }
+  .storm-ico svg { width: 30px; height: 30px; filter: drop-shadow(0 0 4px rgba(0,0,0,.8)); }
+  .storm-ico .dotp {
+    width: 15px; height: 15px; border-radius: 50%; background: var(--c); border: 1.5px solid #0b0f17;
+    display: grid; place-items: center; color: #0b0f17; font-size: 9px; font-weight: 800; line-height: 1;
+  }
+  .storm-ico .num { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); color: #0b0f17; font-size: 10px; font-weight: 800; }
+  .storm-ico .lbl {
+    position: absolute; left: 18px; top: 0; transform: translateY(-50%); white-space: nowrap;
+    background: rgba(19,30,41,.9); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px;
+    font-size: 11px; font-weight: 600; color: var(--text);
+  }
+  .storm-ico .lbl span { color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .outlook-x { transform: translate(-50%, -50%); font-size: 18px; font-weight: 800; line-height: 1; color: var(--c); text-shadow: 0 0 3px #000, 0 0 6px #000; width: 0; height: 0; display: grid; place-items: center; }
+  .trop-legend {
+    background: rgba(19,30,41,.9); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px;
+    font-size: 11px; color: var(--muted); line-height: 1.6; backdrop-filter: blur(4px);
+  }
+  .trop-legend b { color: var(--text); font-weight: 600; display: block; font-size: 11px; }
+  .trop-legend i { display: inline-block; width: 14px; height: 0; border-top: 4px solid var(--c); vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+  .trop-legend i.cone { height: 9px; border: 1px dashed #fff; background: rgba(255,255,255,.15); }
+  .trop-legend i.area { height: 9px; border: 1px dashed var(--c); background: color-mix(in srgb, var(--c) 25%, transparent); }
+
   /* ---------- Alert dialog ---------- */
   dialog {
     background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px;
@@ -287,7 +328,7 @@
       <span class="brand-div" aria-hidden="true"></span>
       <div>
         <h1>Network Weather <span>Board</span></h1>
-        <div class="sub">NOAA MRMS radar · current conditions · NWS alerts</div>
+        <div class="sub">NOAA MRMS radar · current conditions · NWS alerts · NHC &amp; CPHC tropics</div>
       </div>
       <button class="view-btn" id="viewBtn" title="Show site maps (M)" aria-label="Show site maps" aria-pressed="false"></button>
     </div>
@@ -310,7 +351,11 @@
   <main class="maps" id="maps" aria-label="Radar maps"></main>
 
   <section class="panel usa" id="usa" aria-label="United States radar">
-    <div class="panel-head"><span class="title">United States</span></div>
+    <div class="panel-head">
+      <span class="title">United States</span>
+      <span class="trop-meta" id="tropMeta"></span>
+      <button class="trop-btn" id="tropBtn" title="Zoom out to the Atlantic and Pacific hurricane basins (T)" aria-pressed="false">Tropics</button>
+    </div>
     <div class="map" id="map-usa"></div>
     <button class="map-btn" id="home-usa">Reset view</button>
   </section>
@@ -367,9 +412,14 @@ const RADAR_WINDOW_MIN = 60, RADAR_STEP_MIN = 5;
 const FRAME_MS = 500, HOLD_MS = 6000;      // HOLD_MS: how long the loop rests on the latest (current) scan
 const WX_REFRESH_MS = 10 * 60e3, RADAR_REFRESH_MS = 2.5 * 60e3, ALERT_REFRESH_MS = 3 * 60e3;
 const IDLE_RESET_MS = 3 * 60e3;              // maps snap back to home view after idle
+// Tropical cyclones: NOAA's map service for the National Hurricane Center (Atlantic, Eastern
+// Pacific) and Central Pacific Hurricane Center (Hawaii region). CORS-enabled ArcGIS REST.
+const TROP_URL = "https://mapservices.weather.noaa.gov/tropical/rest/services/tropical/NHC_tropical_weather/MapServer";
+const TROP_REFRESH_MS = 10 * 60e3;           // advisories come every 3–6 h; outlooks every 6 h
+const TROPICS_BOUNDS = [[8, -165], [47, -18]];  // Hawaii to the Cape Verde islands: used when nothing is active
 
 const ALL_POINTS = LOCATIONS.flatMap(l => [l, ...(l.extra || [])]);
-const state = { wx: {}, alerts: {}, alertFeatures: [], radarTimes: [], frame: 0, playing: true, lastWx: null };
+const state = { wx: {}, alerts: {}, tropAlerts: {}, tropics: null, tropicsView: null, alertFeatures: [], radarTimes: [], frame: 0, playing: true, lastWx: null };
 
 /* =========================================================================
    Helpers
@@ -485,7 +535,7 @@ function tickClocks() {
 const maps = {};
 const ESRI = "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/{style}/MapServer/tile/{z}/{y}/{x}";
 const ROADS = "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}";
-const BASE_ATTR ='Tiles &copy; <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, &copy; OpenStreetMap contributors · Radar: NOAA MRMS';
+const BASE_ATTR ='Tiles &copy; <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, &copy; OpenStreetMap contributors · Radar: NOAA MRMS · Tropics: NOAA NHC &amp; CPHC';
 
 function pinHtml(p, temp) {
   const shift = p.pinDrop ? ` style="transform:translate(-7px, ${p.pinDrop - 7}px)"` : "";
@@ -499,6 +549,7 @@ function createMap(loc) {
   map.createPane("served").style.zIndex = 340;    // tint for serviced states, under the radar
   map.getPane("served").style.pointerEvents = "none";
   map.createPane("radar").style.zIndex = 350;
+  map.createPane("tropical").style.zIndex = 375;  // NHC/CPHC cones, tracks, outlook areas: under NWS alert polygons
   map.createPane("alerts").style.zIndex = 380;
   map.createPane("borders").style.zIndex = 400;   // US + state outlines, above radar and alerts
   map.getPane("borders").style.pointerEvents = "none";
@@ -519,13 +570,14 @@ function createMap(loc) {
     }).addTo(map);
   }
 
-  const m = { map, loc, markers, radar: [], alertLayer: L.layerGroup().addTo(map), userMoved: false, idleTimer: null };
+  const m = { map, loc, markers, radar: [], alertLayer: L.layerGroup().addTo(map),
+             tropLayer: L.featureGroup().addTo(map), userMoved: false, idleTimer: null };
   maps[loc.id] = m;
 
   // Home view: centre on the region and pick a zoom halfway between "fit all of it"
   // and "fill the panel", so wide/short panels don't end up zoomed way out.
   const goHome = () => {
-    const b = L.latLngBounds(loc.bounds);
+    const b = loc.whole ? usaHomeBounds() : L.latLngBounds(loc.bounds);
     // Check the real container, not map.getSize(): Leaflet caches the size, and a map
     // created in the hidden view would cache 0×0 and never get a view (blank map).
     if (!map.getContainer().clientWidth) return;
@@ -872,9 +924,16 @@ const ALERT_COLORS = {
   "High Wind Warning": "#daa520", "Red Flag Warning": "#ff1493", "Dense Fog Advisory": "#708090",
   "Heat Advisory": "#ff7f50", "Excessive Heat Warning": "#c71585", "Freeze Warning": "#483d8b",
   "Frost Advisory": "#6495ed", "Ice Storm Warning": "#8b008b", "Lake Effect Snow Warning": "#008b8b",
+  // Tropical (NWS standard colors)
+  "Hurricane Warning": "#dc143c", "Hurricane Watch": "#ff00ff", "Tropical Storm Warning": "#b22222",
+  "Tropical Storm Watch": "#f08080", "Storm Surge Warning": "#b524f7", "Storm Surge Watch": "#db7ff7",
+  "Extreme Wind Warning": "#ff8c00", "Hurricane Force Wind Warning": "#cd5c5c", "Hurricane Local Statement": "#ffe4b5",
 };
-const alertColor = ev => ALERT_COLORS[ev] || (/Warning/.test(ev) ? "#ef4444" : /Watch/.test(ev) ? "#f59e0b" : "#38bdf8");
-const alertClass = ev => /Warning|Emergency/.test(ev) ? "" : /Watch/.test(ev) ? "watch" : "adv";
+const alertColor = ev => ALERT_COLORS[ev] || (/forecast cone/.test(ev) ? "#f4f4f6" : /Warning/.test(ev) ? "#ef4444" : /Watch/.test(ev) ? "#f59e0b" : "#38bdf8");
+const alertClass = ev => /Warning|Emergency/.test(ev) ? "" : /Watch|forecast cone/.test(ev) ? "watch" : "adv";
+// A site's NWS alerts plus any "inside an NHC/CPHC forecast cone" notices, most severe first.
+const siteAlerts = loc => [...(state.alerts[loc.id] || []), ...(state.tropAlerts[loc.id] || [])]
+  .sort((a, b) => (SEV_RANK[b.severity] || 0) - (SEV_RANK[a.severity] || 0));
 const SEV_RANK = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1, Unknown: 0 };
 
 async function refreshAlerts() {
@@ -906,7 +965,7 @@ async function refreshAlerts() {
 function renderAlertChip(loc) {
   const el = $(`#alerts-${loc.id}`);
   if (!el) return;
-  const list = state.alerts[loc.id] || [];
+  const list = siteAlerts(loc);
   if (!list.length) { el.innerHTML = ""; return; }
   const top = list[0];
   el.innerHTML = `<button class="alert-chip ${alertClass(top.event)}" title="Show alert details">⚠ ${esc(top.event)}${list.length > 1 ? ` +${list.length - 1}` : ""}</button>`;
@@ -984,7 +1043,7 @@ const SITE_BANNER_EVERY_MS = 3 * 60e3, SITE_BANNER_SHOW_MS = 20e3;
 let bannerHideT, bannerNextT, bannerKeys = null;
 
 function siteAlertRows() {
-  return LOCATIONS.flatMap(loc => (state.alerts[loc.id] || []).map(a => ({ loc, a })));
+  return LOCATIONS.flatMap(loc => siteAlerts(loc).map(a => ({ loc, a })));
 }
 
 function showSiteBanner() {
@@ -1032,12 +1091,12 @@ function checkSiteAlerts() {
 }
 
 function openAlerts(loc) {
-  const list = state.alerts[loc.id] || [];
+  const list = siteAlerts(loc);
   $("#dlgTitle").textContent = `${loc.name}, ${loc.st} — ${list.length} active alert${list.length === 1 ? "" : "s"}`;
   $("#dlgBody").innerHTML = list.map(a => `
     <div class="alert-item" style="border-left-color:${alertColor(a.event)}">
       <h3>${esc(a.event)}</h3>
-      <div class="when">${esc(a.senderName || "")} · ${a.ends || a.expires ? "Until " + new Date(a.ends || a.expires).toLocaleString("en-US", { timeZone: loc.tz, weekday: "short", hour: "numeric", minute: "2-digit" }) : ""}</div>
+      <div class="when">${esc(a.senderName || "")}${a.ends || a.expires ? " · Until " + new Date(a.ends || a.expires).toLocaleString("en-US", { timeZone: loc.tz, weekday: "short", hour: "numeric", minute: "2-digit" }) : ""}</div>
       ${a.headline ? `<p style="margin:0 0 8px;font-weight:500">${esc(a.headline)}</p>` : ""}
       <pre>${esc(a.description || "")}${a.instruction ? "\n\n" + esc(a.instruction) : ""}</pre>
     </div>`).join("") || "<p>No active alerts.</p>";
@@ -1045,6 +1104,261 @@ function openAlerts(loc) {
 }
 $("#dlgClose").addEventListener("click", () => $("#alertDlg").close());
 $("#alertDlg").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+/* =========================================================================
+   Tropics — NHC (Atlantic, Eastern Pacific) and CPHC (Central Pacific)
+   Active storms: forecast cone, forecast track and points, past track, coastal
+   watches/warnings. Plus the 7-day Tropical Weather Outlook (areas that may develop).
+   ========================================================================= */
+const TROP_KINDS = { pts: "Forecast Points", track: "Forecast Track", cone: "Forecast Cone", ww: "Watch-Warning", past: "Past Track" };
+const OUTLOOK_LAYERS = { area: "Seven-Day: Potential Development Region", pt: "Seven-Day: Current Location", motion: "Seven-Day: Development Motion" };
+const BASINS = { AT: "Atlantic", EP: "Eastern Pacific", CP: "Central Pacific" };
+const STORM_TYPES = { HU: "Hurricane", MH: "Hurricane", TS: "Tropical Storm", TD: "Tropical Depression",
+  STS: "Subtropical Storm", SS: "Subtropical Storm", STD: "Subtropical Depression", SD: "Subtropical Depression",
+  PTC: "Potential Tropical Cyclone", PC: "Post-Tropical Cyclone", EX: "Post-Tropical Cyclone", LO: "Remnant Low", DB: "Disturbance" };
+const WW_TYPES = { HWR: ["Hurricane Warning", "#ef4444"], HWA: ["Hurricane Watch", "#ff4fd8"],
+                   TWR: ["Tropical Storm Warning", "#3b82f6"], TWA: ["Tropical Storm Watch", "#facc15"] };
+const RISK_COLORS = { Low: "#facc15", Medium: "#fb923c", High: "#ef4444" };
+// Saffir-Simpson colors, keyed by wind class
+const SS_COLORS = { D: "#5ebaff", S: "#00faf4", 1: "#ffffcc", 2: "#ffe775", 3: "#ffc140", 4: "#ff8f20", 5: "#ff6060" };
+const KT_MPH = 1.15078;
+const SPIRAL = c => `<svg viewBox="-12 -12 24 24" aria-hidden="true"><g fill="none" stroke="${c}" stroke-width="3.2" stroke-linecap="round">
+  <path d="M0-4.5C0-8 3-10.5 8-10.5"/><path d="M0 4.5C0 8-3 10.5-8 10.5"/></g><circle r="5.6" fill="${c}" stroke="#0b0f17" stroke-width="1.2"/></svg>`;
+
+const windClass = kt => kt >= 137 ? 5 : kt >= 113 ? 4 : kt >= 96 ? 3 : kt >= 83 ? 2 : kt >= 64 ? 1 : kt >= 34 ? "S" : "D";
+const mph = kt => Math.round((Number(kt) || 0) * KT_MPH / 5) * 5;   // NHC rounds mph to 5
+const titleCase = s => String(s || "").toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+
+let tropIds = null;   // { slots: { AT1: { pts, track, cone, ww, past }, … }, outlook: { area, pt, motion } }
+async function tropLayerIds() {
+  if (tropIds) return tropIds;
+  const r = await fetch(`${TROP_URL}/layers?f=json`);
+  if (!r.ok) throw new Error(`layers HTTP ${r.status}`);
+  const j = await r.json();
+  const ids = { slots: {}, outlook: {} };
+  for (const l of j.layers || []) {
+    const m = l.name.match(/^((?:AT|EP|CP)\d) (.+)$/);
+    const kind = m && Object.keys(TROP_KINDS).find(k => TROP_KINDS[k] === m[2]);
+    if (kind) (ids.slots[m[1]] ||= {})[kind] = l.id;
+    const ok = Object.keys(OUTLOOK_LAYERS).find(k => OUTLOOK_LAYERS[k] === l.name);
+    if (ok) ids.outlook[ok] = l.id;
+  }
+  if (!Object.keys(ids.slots).length) throw new Error("no storm layers found");
+  return (tropIds = ids);
+}
+
+async function tropQuery(id) {
+  if (id == null) return [];
+  const r = await fetch(`${TROP_URL}/${id}/query?where=1%3D1&outFields=*&geometryPrecision=3&f=geojson&_=${Date.now()}`, { cache: "no-store" });
+  if (!r.ok) throw new Error(`layer ${id} HTTP ${r.status}`);
+  const j = await r.json();
+  if (j.error) throw new Error(`layer ${id}: ${j.error.message}`);
+  return (j.features || []).filter(f => f.geometry);
+}
+
+async function refreshTropics() {
+  try {
+    const ids = await tropLayerIds();
+    const slots = Object.entries(ids.slots);
+    // One small query per storm slot finds which are active; only those get the rest.
+    const pts = await Promise.all(slots.map(([, l]) => tropQuery(l.pts)));
+    const storms = await Promise.all(slots.map(async ([slot, l], i) => {
+      if (!pts[i].length) return null;
+      const [track, cone, ww, past] = await Promise.all(["track", "cone", "ww", "past"].map(k => tropQuery(l[k]).catch(e => (console.warn("tropics", slot, k, e), []))));
+      return stormInfo({ slot, pts: pts[i], track, cone, ww, past });
+    }));
+    const [area, pt, motion] = await Promise.all(["area", "pt", "motion"].map(k => tropQuery(ids.outlook[k]).catch(e => (console.warn("outlook", k, e), []))));
+    state.tropics = { storms: storms.filter(Boolean), outlook: { area, pt, motion } };
+    state.tropicsError = null;
+  } catch (e) {
+    console.warn("tropics failed", e);
+    state.tropicsError = String(e);   // keep showing the last good data
+  }
+  drawTropics();
+  renderTropMeta();
+  checkTropicalSites();
+}
+
+function stormInfo(s) {
+  const pts = s.pts.map(f => f.properties).sort((a, b) => (a.tau ?? 0) - (b.tau ?? 0));
+  const cur = pts[0], basin = s.slot.slice(0, 2);
+  const kt = Number(cur.maxwind) || 0, cls = windClass(kt);
+  const type = STORM_TYPES[String(cur.stormtype || "").toUpperCase()] || (cls === "D" ? "Tropical Depression" : cls === "S" ? "Tropical Storm" : "Hurricane");
+  const name = titleCase(cur.stormname);
+  const title = /^(hurricane|tropical|subtropical|potential|post|remnant)/i.test(name) ? name : `${type} ${name}`.trim();
+  const peak = Math.max(...pts.map(p => Number(p.maxwind) || 0));
+  return {
+    ...s, cur, cls, kt, title, basin, color: SS_COLORS[cls],
+    cat: typeof cls === "number" ? cls : null,
+    center: basin === "CP" ? "Central Pacific Hurricane Center" : "National Hurricane Center",
+    centerShort: basin === "CP" ? "CPHC" : "NHC",
+    peakCls: windClass(peak), peakKt: peak,
+  };
+}
+
+function stormPopup(st) {
+  const c = st.cur;
+  const move = c.tcdir != null && c.tcspd != null && Number(c.tcspd) > 0
+    ? `Moving ${compass(Number(c.tcdir))} at ${Math.round(Number(c.tcspd) * KT_MPH)} mph` : "";
+  return `<b style="color:${st.color}">${esc(st.title)}</b>${st.cat ? ` · Category ${st.cat}` : ""}<br>
+    Max wind ${mph(c.maxwind)} mph${c.gust ? `, gusts ${mph(c.gust)} mph` : ""}${c.mslp && c.mslp < 1100 ? ` · ${Math.round(c.mslp)} mb` : ""}<br>
+    ${move ? esc(move) + "<br>" : ""}${st.peakKt > st.kt ? `Forecast peak ${mph(st.peakKt)} mph${typeof st.peakCls === "number" ? ` (Cat ${st.peakCls})` : ""}<br>` : ""}
+    <span style="color:#8a96ad">${esc(st.centerShort)} ${esc(BASINS[st.basin])} · Advisory ${esc(c.advisnum || "")}${c.advdate ? " · " + esc(c.advdate) : ""}</span>`;
+}
+
+function pointPopup(st, p) {
+  const cls = windClass(Number(p.maxwind) || 0);
+  return `<b style="color:${SS_COLORS[cls]}">${esc(st.title)}</b><br>
+    ${esc(p.fldatelbl || p.datelbl || "")}${p.tau ? ` (+${Math.round(p.tau)} h)` : " (now)"}<br>
+    ${mph(p.maxwind)} mph${typeof cls === "number" ? ` · Category ${cls}` : cls === "S" ? " · Tropical storm" : " · Depression"}`;
+}
+
+function outlookPopup(p) {
+  return `<b style="color:${RISK_COLORS[p.risk7day] || "#facc15"}">Area to watch</b> · ${esc(p.basin || "")}<br>
+    Formation chance, 7 days: <b>${esc(p.prob7day || "?")}</b> (${esc(p.risk7day || "?")})<br>
+    Formation chance, 48 hours: ${esc(p.prob2day || "?")} (${esc(p.risk2day || "?")})<br>
+    <span style="color:#8a96ad">NHC/CPHC Tropical Weather Outlook</span>`;
+}
+
+function drawTropics() {
+  const t = state.tropics;
+  if (!t) return;
+  for (const m of Object.values(maps)) {
+    const g = m.tropLayer;
+    g.clearLayers();
+    const opt = { pane: "tropical" };
+    // Outlook: areas that may develop, coloured by 7-day risk
+    L.geoJSON(t.outlook.area, { ...opt, style: f => { const c = RISK_COLORS[f.properties.risk7day] || "#facc15";
+      return { color: c, weight: 2, opacity: .9, dashArray: "6 5", fillColor: c, fillOpacity: .14 }; },
+      onEachFeature: (f, l) => l.bindPopup(outlookPopup(f.properties)) }).addTo(g);
+    L.geoJSON(t.outlook.motion, { ...opt, interactive: false, style: f => ({ color: RISK_COLORS[f.properties.risk7day] || "#facc15", weight: 2.5, opacity: .9 }) }).addTo(g);
+    L.geoJSON(t.outlook.pt, { pointToLayer: (f, ll) => L.marker(ll, { keyboard: false,
+      icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="outlook-x" style="--c:${RISK_COLORS[f.properties.risk7day] || "#facc15"}">✕</div>` }) }),
+      onEachFeature: (f, l) => l.bindPopup(outlookPopup(f.properties)) }).addTo(g);
+
+    for (const st of t.storms) {
+      const pop = stormPopup(st);
+      L.geoJSON(st.cone, { ...opt, style: { color: "#f4f4f6", weight: 1.5, opacity: .85, dashArray: "5 4", fillColor: "#f4f4f6", fillOpacity: .13 } })
+        .bindPopup(pop).addTo(g);
+      L.geoJSON(st.past, { ...opt, interactive: false, style: { color: "#A9B0B7", weight: 2, opacity: .8 } }).addTo(g);
+      L.geoJSON(st.track, { ...opt, interactive: false, style: { color: "#f4f4f6", weight: 2, opacity: .9 } }).addTo(g);
+      L.geoJSON(st.ww, { ...opt, style: f => ({ color: (WW_TYPES[f.properties.tcww] || [, "#f4f4f6"])[1], weight: 6, opacity: .95, lineCap: "round" }),
+        onEachFeature: (f, l) => l.bindPopup(`<b style="color:${(WW_TYPES[f.properties.tcww] || [, "#fff"])[1]}">${esc((WW_TYPES[f.properties.tcww] || [f.properties.tcww])[0])}</b><br>${esc(st.title)}`) }).addTo(g);
+      for (const f of st.pts) {
+        const p = f.properties, now = p === st.cur, cls = windClass(Number(p.maxwind) || 0), c = SS_COLORS[cls];
+        const html = now
+          ? `<div class="storm-ico">${typeof cls === "number" ? SPIRAL(c) + `<span class="num">${cls}</span>` : `<div class="dotp" style="--c:${c};width:19px;height:19px;font-size:11px">${cls}</div>`}
+               <div class="lbl">${esc(st.title)}<span>${mph(p.maxwind)} mph</span></div></div>`
+          : `<div class="storm-ico"><div class="dotp" style="--c:${c}">${typeof cls === "number" ? (cls >= 3 ? "M" : "H") : cls}</div></div>`;
+        L.marker(f.geometry.coordinates.slice(0, 2).reverse(), { keyboard: false, zIndexOffset: now ? 900 : 800,
+          icon: L.divIcon({ className: "", iconSize: [0, 0], html }) })
+          .bindPopup(now ? pop : pointPopup(st, p)).addTo(g);
+      }
+    }
+    if (m.loc.whole) {
+      tropLegend(m);
+      if (!m.userMoved) m.goHome();
+    }
+  }
+}
+
+function tropLegend(m) {
+  const t = state.tropics, anyStorm = t.storms.length, anyArea = t.outlook.area.length || t.outlook.pt.length;
+  m.legend?.remove();
+  m.legend = null;
+  if (!anyStorm && !anyArea) return;
+  const ww = new Set(t.storms.flatMap(s => s.ww.map(f => f.properties.tcww)));
+  const risks = new Set([...t.outlook.area, ...t.outlook.pt].map(f => f.properties.risk7day));
+  const rows = [
+    anyStorm && `<div><i class="cone"></i>Forecast cone (5 days)</div>`,
+    ...Object.entries(WW_TYPES).filter(([k]) => ww.has(k)).map(([, [n, c]]) => `<div><i style="--c:${c}"></i>${n}</div>`),
+    ...["High", "Medium", "Low"].filter(r => risks.has(r)).map(r => `<div><i class="area" style="--c:${RISK_COLORS[r]}"></i>${r} chance of development</div>`),
+  ].filter(Boolean).join("");
+  m.legend = L.control({ position: "bottomleft" });
+  m.legend.onAdd = () => Object.assign(L.DomUtil.create("div", "trop-legend"), { innerHTML: `<b>Tropics · NHC &amp; CPHC</b>${rows}` });
+  m.legend.addTo(m.map);
+}
+
+// Home bounds for the USA map: the lower 48, widened to take in every storm and outlook
+// area when the tropics view is on (it switches on by itself while anything is active).
+function usaHomeBounds() {
+  const b = L.latLngBounds(USA.bounds);
+  if (!tropicsViewOn()) return b;
+  const g = maps.usa?.tropLayer;
+  const tb = g && g.getLayers().length ? g.getBounds() : null;
+  return tb?.isValid() ? b.extend(tb.pad(0.08)) : L.latLngBounds(TROPICS_BOUNDS);
+}
+// Function declarations (hoisted): createMap(USA) calls goHome before this point in the script.
+function tropicsActive() { const t = state.tropics; return !!(t && (t.storms.length || t.outlook.area.length || t.outlook.pt.length)); }
+function tropicsViewOn() { return state.tropicsView ?? tropicsActive(); }
+
+$("#tropBtn").addEventListener("click", () => {
+  state.tropicsView = !tropicsViewOn();
+  if (state.tropicsView === tropicsActive()) state.tropicsView = null;   // back to automatic
+  if ($("#app").classList.contains("view-sites")) setView(false);
+  maps.usa.goHome();
+  renderTropMeta();
+});
+
+function renderTropMeta() {
+  const el = $("#tropMeta"), t = state.tropics;
+  $("#tropBtn").setAttribute("aria-pressed", String(tropicsViewOn()));
+  if (!t) { el.textContent = state.tropicsError ? "Tropical data unavailable" : ""; return; }
+  const areas = t.outlook.area.length || t.outlook.pt.length;
+  const chips = t.storms.map((st, i) => `<button class="trop-chip" data-i="${i}" style="--c:${st.color}" title="Zoom to ${esc(st.title)}">
+      <i></i>${esc(st.title)}<span>${st.cat ? `Cat ${st.cat} · ` : ""}${mph(st.cur.maxwind)} mph</span></button>`).join("");
+  el.innerHTML = chips
+    + (areas ? `<span>${areas} area${areas === 1 ? "" : "s"} to watch</span>` : "")
+    + (!chips && !areas ? `<span>No active tropical systems</span>` : "")
+    + (state.tropicsError ? `<span title="${esc(state.tropicsError)}">· update failed</span>` : "");
+  el.querySelectorAll(".trop-chip").forEach(b => b.addEventListener("click", () => {
+    const st = t.storms[+b.dataset.i], m = maps.usa;
+    if ($("#app").classList.contains("view-sites")) setView(false);
+    const sb = L.geoJSON([...st.cone, ...st.pts, ...st.past]).getBounds();
+    if (sb.isValid()) m.map.flyToBounds(sb.pad(0.15), { duration: 0.8 });   // counts as a user move: the idle timer brings it back
+  }));
+}
+
+// Point-in-polygon (ray casting) for GeoJSON Polygon / MultiPolygon, lon/lat order.
+function inPolygon(lon, lat, geom) {
+  const polys = geom.type === "Polygon" ? [geom.coordinates] : geom.type === "MultiPolygon" ? geom.coordinates : [];
+  return polys.some(rings => rings.reduce((inside, ring, k) => {
+    let hit = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j];
+      if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) hit = !hit;
+    }
+    return k === 0 ? hit : inside && !hit;   // holes cut out of the outer ring
+  }, false));
+}
+
+// A site inside a storm's 5-day forecast cone gets a notice on its tile and in the banner.
+function checkTropicalSites() {
+  const storms = state.tropics?.storms || [];
+  for (const loc of LOCATIONS) {
+    state.tropAlerts[loc.id] = storms.flatMap(st => {
+      const hit = [loc, ...(loc.extra || [])].filter(p => st.cone.some(f => inPolygon(p.lon, p.lat, f.geometry)));
+      if (!hit.length) return [];
+      const c = st.cur;
+      return [{
+        id: `trop-${st.slot}-${c.stormname}`,
+        event: `${st.title} forecast cone`,
+        severity: st.cat || st.peakCls !== "D" ? "Severe" : "Moderate",
+        senderName: st.center,
+        headline: `${hit.map(p => p.name).join(" and ")} ${hit.length > 1 ? "are" : "is"} inside the 5-day forecast cone for ${st.title}.`,
+        description: [
+          `${st.title}${st.cat ? ` (Category ${st.cat})` : ""}: max sustained wind ${mph(c.maxwind)} mph${c.mslp && c.mslp < 1100 ? `, pressure ${Math.round(c.mslp)} mb` : ""}.`,
+          ...(st.peakKt > st.kt ? [`Forecast to peak near ${mph(st.peakKt)} mph.`] : []),
+          `${st.center} advisory ${c.advisnum || ""}${c.advdate ? ", issued " + c.advdate : ""}.`,
+          "",
+          "The cone shows where the storm's center will probably go. Impacts (wind, surge, flooding) often reach well outside it. Follow local NWS watches and warnings.",
+        ].join("\n"),
+      }];
+    });
+  }
+  LOCATIONS.forEach(renderAlertChip);
+  checkSiteAlerts();
+}
 
 /* =========================================================================
    Status, controls, scheduling
@@ -1061,7 +1375,7 @@ function updateStatus() {
   txt.textContent = `Updated ${mins < 1 ? "just now" : mins + " min ago"}`;
 }
 
-function refreshAll() { refreshWeather(); refreshRadar(); refreshAlerts(); }
+function refreshAll() { refreshWeather(); refreshRadar(); refreshAlerts(); refreshTropics(); }
 $("#refreshBtn").addEventListener("click", refreshAll);
 $("#fsBtn").addEventListener("click", toggleFs);
 function toggleFs() {
@@ -1073,6 +1387,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "f" || e.key === "F") toggleFs();
   else if (e.key === "r" || e.key === "R") refreshAll();
   else if (e.key === "m" || e.key === "M") $("#viewBtn").click();
+  else if (e.key === "t" || e.key === "T") $("#tropBtn").click();
   else if (e.key === " ") { e.preventDefault(); setPlaying(!state.playing); }
   else if (e.key === "ArrowLeft") { setPlaying(false); showFrame((state.frame - 1 + state.radarTimes.length) % state.radarTimes.length); }
   else if (e.key === "ArrowRight") { setPlaying(false); showFrame((state.frame + 1) % state.radarTimes.length); }
@@ -1090,6 +1405,7 @@ refreshAll();
 setInterval(refreshWeather, WX_REFRESH_MS);
 setInterval(refreshRadar, RADAR_REFRESH_MS);
 setInterval(refreshAlerts, ALERT_REFRESH_MS);
+setInterval(refreshTropics, TROP_REFRESH_MS);
 // Hard reload every 6 hours keeps long-running wallboards healthy
 setTimeout(() => location.reload(), 6 * 3600e3);
 </script>
