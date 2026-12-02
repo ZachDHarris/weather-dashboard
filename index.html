@@ -530,10 +530,15 @@ function createMap(loc) {
     // created in the hidden view would cache 0×0 and never get a view (blank map).
     if (!map.getContainer().clientWidth) return;
     const zFit = map.getBoundsZoom(b, false), zFill = map.getBoundsZoom(b, true);
-    const c = b.getCenter();
+    let c = b.getCenter();
     let z;
-    if (loc.whole) z = zFit;   // whole country: as large as fits, edge to edge on the short side
-    else {
+    if (loc.whole) {
+      // Whole country: as large as fits, with an 8 px margin so the border lines aren't clipped.
+      z = map.getBoundsZoom(b, false, L.point(16, 16));
+      // Centre on the on-screen (Mercator) midpoint. The plain lat/lon midpoint sits south
+      // of it, which pushes northern Washington off the top of the panel.
+      c = map.unproject(map.project(b.getSouthWest(), z).add(map.project(b.getNorthEast(), z)).divideBy(2), z);
+    } else {
       // Never zoom in so far that a pin falls off: mirror each pin around the centre so the
       // check is symmetric, then leave room for the pin dot and its label.
       const pts = [loc, ...(loc.extra || [])].flatMap(p => [[p.lat, p.lon], [2 * c.lat - p.lat, 2 * c.lng - p.lon]]);
