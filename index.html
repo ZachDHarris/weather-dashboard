@@ -358,7 +358,9 @@ const LOCATIONS = [
 ];
 // Default view: one radar map of the lower 48 (MRMS radar covers CONUS only), no pins.
 const USA = { id: "usa", region: "United States", tz: "America/Chicago", whole: true,
-  lat: 38.5, lon: -96.5, bounds: [[24.4, -127.5], [49.5, -66.9]] };   // extra room off the Pacific coast
+  lat: 38.5, lon: -96.5, bounds: [[24.8, -124.8], [49.5, -66.9]] };   // tight around the lower 48 so it fills the panel
+// States we service: drawn with a brand-orange outline and a faint tint on every map.
+const SERVED_STATES = ["Texas", "New Mexico", "Washington", "Oregon", "Illinois", "Michigan"];
 const HOME_TZ = "America/Chicago";          // offsets are shown relative to Central
 const RADAR_WMS = "https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows"; // NOAA MRMS QC'd base reflectivity
 const RADAR_WINDOW_MIN = 60, RADAR_STEP_MIN = 5;
@@ -491,8 +493,11 @@ function pinHtml(p, temp) {
 }
 
 function createMap(loc) {
-  const map = L.map(`map-${loc.id}`, { zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: true, zoomControl: true, preferCanvas: false });
+  // The USA map uses exact (unsnapped) zoom so the country fills the panel on any screen.
+  const map = L.map(`map-${loc.id}`, { zoomSnap: loc.whole ? 0 : 0.25, zoomDelta: 0.5, attributionControl: true, zoomControl: true, preferCanvas: false });
   map.attributionControl.setPrefix(false);
+  map.createPane("served").style.zIndex = 340;    // tint for serviced states, under the radar
+  map.getPane("served").style.pointerEvents = "none";
   map.createPane("radar").style.zIndex = 350;
   map.createPane("alerts").style.zIndex = 380;
   map.createPane("borders").style.zIndex = 400;   // US + state outlines, above radar and alerts
@@ -527,7 +532,7 @@ function createMap(loc) {
     const zFit = map.getBoundsZoom(b, false), zFill = map.getBoundsZoom(b, true);
     const c = b.getCenter();
     let z;
-    if (loc.whole) z = Math.floor(zFit * 4) / 4;   // whole country: show all of it
+    if (loc.whole) z = zFit;   // whole country: as large as fits, edge to edge on the short side
     else {
       // Never zoom in so far that a pin falls off: mirror each pin around the centre so the
       // check is symmetric, then leave room for the pin dot and its label.
@@ -574,11 +579,20 @@ async function drawBorders() {
     const topo = await (await fetch(BORDERS_URL)).json();
     const states = topojson.mesh(topo, topo.objects.states, (a, b) => a !== b);   // shared state lines only
     const nation = topojson.feature(topo, topo.objects.nation);
+    const served = topojson.feature(topo, {
+      type: "GeometryCollection",
+      geometries: topo.objects.states.geometries.filter(g => SERVED_STATES.includes(g.properties?.name)),
+    });
     for (const m of Object.values(maps)) {
+      L.geoJSON(served, { pane: "served", interactive: false,
+        style: { stroke: false, fillColor: "#FB612F", fillOpacity: .07 } }).addTo(m.map);
       L.geoJSON(states, { pane: "borders", interactive: false,
         style: { color: "#D9D9D6", weight: 1, opacity: .4 } }).addTo(m.map);
       L.geoJSON(nation, { pane: "borders", interactive: false,
         style: { color: "#F4F4F6", weight: m.loc.whole ? 2.2 : 1.6, opacity: .85, fill: false } }).addTo(m.map);
+      // Last, so the orange outline sits on top of the gray state lines and white border.
+      L.geoJSON(served, { pane: "borders", interactive: false,
+        style: { color: "#FB612F", weight: m.loc.whole ? 2.6 : 2.2, opacity: .95, fill: false } }).addTo(m.map);
     }
   } catch (e) { console.warn("borders failed", e); }
 }

@@ -14,7 +14,7 @@ A single-page, wallboard-style weather dashboard for five regions:
 
 ## What's on it
 
-The page opens on the condition tiles above a **USA map**: radar for the lower 48 with every active NWS warning polygon, and no site pins. Click the **green circle** next to the title (or press `M`) to swap the USA map for the five region maps, and click it again to go back. New alerts briefly pop up on whichever map is showing. The US border and state lines are outlined on every map.
+The page opens on the condition tiles above a **USA map**: radar for the lower 48 with every active NWS warning polygon, and no site pins. Click the **green circle** next to the title (or press `M`) to swap the USA map for the five region maps, and click it again to go back. New alerts briefly pop up on whichever map is showing. The US border and state lines are outlined on every map, and the states we service (TX, NM, WA, OR, IL, MI — `SERVED_STATES` in `index.html`) get a bold orange outline.
 
 When a monitored site has an active NWS alert, a banner listing it appears at the bottom of the screen for 20 seconds, then again every 3 minutes until the alert ends (right away when a site gets a new one). Click a row for the full alert text.
 
