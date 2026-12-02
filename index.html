@@ -220,6 +220,36 @@
   .alert-item .when { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
   .alert-item pre { white-space: pre-wrap; font: 12px/1.5 inherit; color: #c7d0e0; margin: 0; }
 
+  /* ---------- Site alert banner (repeats every few minutes while alerts are active) ---------- */
+  .alert-toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1000;
+    width: min(640px, calc(100vw - 32px));
+    background: rgba(19,30,41,.97); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0,0,0,.6); overflow: hidden;
+    animation: toast-in .35s ease-out;
+  }
+  @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 16px); } }
+  .t-head {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px;
+    border-bottom: 1px solid var(--line); color: var(--muted);
+    font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase;
+  }
+  .t-head .icon-btn { margin-left: auto; width: 24px; height: 24px; }
+  .t-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline;
+    width: 100%; text-align: left; cursor: pointer;
+    background: none; border: 0; border-left: 4px solid var(--c); padding: 10px 14px;
+  }
+  .t-row + .t-row { border-top: 1px solid var(--line); }
+  .t-row:hover { background: var(--panel-2); }
+  .t-ev { font-size: 18px; font-weight: 700; color: color-mix(in srgb, var(--c) 70%, white); }
+  .t-site { font-weight: 600; white-space: nowrap; }
+  .t-line { color: #c7d0e0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t-until { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .t-bar { height: 3px; background: var(--accent); transform-origin: left; animation: toast-bar linear forwards; }
+  @keyframes toast-bar { to { transform: scaleX(0); } }
+  @media (prefers-reduced-motion: reduce) { .alert-toast, .t-bar { animation: none; } }
+
   /* ---------- Responsive ---------- */
   @media (max-width: 1500px) {
     .tile-head .time .abbr { display: none; }
@@ -296,7 +326,10 @@
   <div class="dlg-body" id="dlgBody"></div>
 </dialog>
 
+<div class="alert-toast" id="alertToast" role="status" aria-live="polite" hidden></div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script>
 "use strict";
 
@@ -462,6 +495,8 @@ function createMap(loc) {
   map.attributionControl.setPrefix(false);
   map.createPane("radar").style.zIndex = 350;
   map.createPane("alerts").style.zIndex = 380;
+  map.createPane("borders").style.zIndex = 400;   // US + state outlines, above radar and alerts
+  map.getPane("borders").style.pointerEvents = "none";
   map.createPane("roads").style.zIndex = 410;     // above radar so highways stay visible through storms
   map.createPane("labels").style.zIndex = 420;
   map.getPane("roads").style.pointerEvents = "none";
@@ -530,6 +565,24 @@ const ro = new ResizeObserver(() => {
 });
 ro.observe(mapsEl);
 ro.observe($("#usa"));
+
+/* ---------- US border + state lines (us-atlas, Census boundaries) ---------- */
+const BORDERS_URL = "https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/states-10m.json";
+async function drawBorders() {
+  try {
+    if (typeof topojson === "undefined") throw new Error("topojson-client not loaded");
+    const topo = await (await fetch(BORDERS_URL)).json();
+    const states = topojson.mesh(topo, topo.objects.states, (a, b) => a !== b);   // shared state lines only
+    const nation = topojson.feature(topo, topo.objects.nation);
+    for (const m of Object.values(maps)) {
+      L.geoJSON(states, { pane: "borders", interactive: false,
+        style: { color: "#D9D9D6", weight: 1, opacity: .4 } }).addTo(m.map);
+      L.geoJSON(nation, { pane: "borders", interactive: false,
+        style: { color: "#F4F4F6", weight: m.loc.whole ? 2.2 : 1.6, opacity: .85, fill: false } }).addTo(m.map);
+    }
+  } catch (e) { console.warn("borders failed", e); }
+}
+drawBorders();
 
 /* ---------- View toggle: USA map (default) ⇄ site maps ---------- */
 function setView(sites) {
@@ -828,6 +881,7 @@ async function refreshAlerts() {
   LOCATIONS.forEach(renderAlertChip);
   drawAlertPolygons();
   queueNewAlerts();
+  checkSiteAlerts();
 }
 
 function renderAlertChip(loc) {
@@ -901,6 +955,61 @@ function showNextAlert() {
       return;
     }
   }
+}
+
+/* ---------- Site alert banner ----------
+   While any monitored site (the tiles) has an active NWS alert, a banner listing them
+   appears for SITE_BANNER_SHOW_MS, then again every SITE_BANNER_EVERY_MS. A site
+   getting a new alert shows the banner right away. Click a row for the full text. */
+const SITE_BANNER_EVERY_MS = 3 * 60e3, SITE_BANNER_SHOW_MS = 20e3;
+let bannerHideT, bannerNextT, bannerKeys = null;
+
+function siteAlertRows() {
+  return LOCATIONS.flatMap(loc => (state.alerts[loc.id] || []).map(a => ({ loc, a })));
+}
+
+function showSiteBanner() {
+  const rows = siteAlertRows(), el = $("#alertToast");
+  clearTimeout(bannerNextT);
+  if (!rows.length) return;                         // checkSiteAlerts restarts it when one appears
+  bannerNextT = setTimeout(showSiteBanner, SITE_BANNER_EVERY_MS);
+  if (document.hidden) return;
+  const shown = rows.slice(0, 5), more = rows.length - shown.length;
+  el.innerHTML = `
+    <div class="t-head">⚠ Active alerts at monitored sites · ${rows.length}
+      <button class="icon-btn" id="toastClose" aria-label="Dismiss">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    ${shown.map(({ loc, a }) => {
+      const end = a.ends || a.expires;
+      return `<button class="t-row" data-loc="${loc.id}" style="--c:${alertColor(a.event)}">
+        <span class="t-ev">${esc(a.event)}</span>
+        <span class="t-site">${esc(loc.name)}, ${esc(loc.st)}</span>
+        <span class="t-line">${esc(a.headline || a.areaDesc || "")}</span>
+        <span class="t-until">${end ? "Until " + fmtTime(new Date(end), loc.tz, { weekday: "short" }) : ""}</span>
+      </button>`;
+    }).join("")}
+    ${more > 0 ? `<div class="t-head" style="border:0;border-top:1px solid var(--line)">+${more} more — see the tiles</div>` : ""}
+    <div class="t-bar" style="animation-duration:${SITE_BANNER_SHOW_MS}ms"></div>`;
+  el.querySelectorAll(".t-row").forEach(b => b.addEventListener("click", () => {
+    hideSiteBanner();
+    openAlerts(LOCATIONS.find(l => l.id === b.dataset.loc));
+  }));
+  $("#toastClose").addEventListener("click", hideSiteBanner);
+  el.hidden = false;
+  clearTimeout(bannerHideT);
+  bannerHideT = setTimeout(hideSiteBanner, SITE_BANNER_SHOW_MS);
+}
+function hideSiteBanner() { clearTimeout(bannerHideT); $("#alertToast").hidden = true; }
+
+// Called after each alert refresh: show immediately if a site has an alert it didn't before.
+function checkSiteAlerts() {
+  const keys = new Set(siteAlertRows().map(({ loc, a }) => `${loc.id}|${a.id}`));
+  const isNew = [...keys].some(k => !bannerKeys?.has(k));
+  bannerKeys = keys;
+  if (!keys.size) hideSiteBanner();
+  else if (isNew) showSiteBanner();
 }
 
 function openAlerts(loc) {

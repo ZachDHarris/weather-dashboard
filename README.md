@@ -14,7 +14,9 @@ A single-page, wallboard-style weather dashboard for five regions:
 
 ## What's on it
 
-The page opens on the condition tiles above a **USA map**: radar for the lower 48 with every active NWS warning polygon, and no site pins. Click the **green circle** next to the title (or press `M`) to swap the USA map for the five region maps, and click it again to go back. New alerts briefly pop up on whichever map is showing.
+The page opens on the condition tiles above a **USA map**: radar for the lower 48 with every active NWS warning polygon, and no site pins. Click the **green circle** next to the title (or press `M`) to swap the USA map for the five region maps, and click it again to go back. New alerts briefly pop up on whichever map is showing. The US border and state lines are outlined on every map.
+
+When a monitored site has an active NWS alert, a banner listing it appears at the bottom of the screen for 20 seconds, then again every 3 minutes until the alert ends (right away when a site gets a new one). Click a row for the full alert text.
 
 - **Condition tiles** (across the top) — temperature with 1-hour trend, conditions, high/low, wind direction/speed/gusts, humidity, and the highest rain chance over the next 12 hours. Local time is shown with the offset from Central.
 - **Radar** — NOAA MRMS quality-controlled base reflectivity (the same mosaic used by radar.weather.gov), refreshed about every 2 minutes. Tiles are smoothed in the browser so storms have clean curved edges instead of the blocky 1 km grid. All five maps animate the last hour together; the radar time on screen is shown in the header. Major roads and highway shields are drawn over the radar for reference.
