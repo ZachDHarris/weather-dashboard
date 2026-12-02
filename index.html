@@ -204,7 +204,6 @@
     background: rgba(19,30,41,.88); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px;
     font-size: 11px; font-weight: 600; color: var(--text); box-shadow: 0 1px 6px rgba(0,0,0,.5);
   }
-  .city-tag span { color: var(--muted); font-weight: 500; margin-right: 3px; }
   .city-tag em { font-style: normal; color: var(--line); margin: 0 5px; }
 
   /* ---------- Radar time readout (header) ---------- */
@@ -413,7 +412,7 @@ const LOCATIONS = [
     lat: 42.4806, lon: -83.4755, tz: "America/Detroit",
     bounds: [[42.05, -84.25], [43.00, -82.90]] },
 ];
-// Default view: one radar map of the lower 48 (MRMS radar covers CONUS only); city names + temps as labels, no pins.
+// Default view: one radar map of the lower 48 (MRMS radar covers CONUS only); city names as labels, no pins.
 const USA = { id: "usa", region: "United States", tz: "America/Chicago", whole: true,
   lat: 38.5, lon: -96.5, bounds: [[24.8, -124.8], [49.5, -66.9]] };   // tight around the lower 48 so it fills the panel
 // States we service: drawn with a brand-orange outline and a faint tint on every map.
@@ -560,7 +559,7 @@ function gulfOfAmerica(field) {
     ["get", field]];
 }
 const vectorStyle = (async () => {
-  if (!window.maplibregl || !L.maplibreGL || !maplibregl.supported?.({ failIfMajorPerformanceCaveat: false })) throw new Error("no WebGL");
+  if (!window.maplibregl || !L.maplibreGL || !document.createElement("canvas").getContext("webgl2")) throw new Error("no WebGL");
   const [base, ref] = await Promise.all(["5e9b3685f4c24d8781073dd928ebda50", "747cb7a5329c478cbe6981076cc879c5"]
     .map(id => fetch(VT_STYLE(id)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })));
   const labels = ref.layers.filter(l => l.type === "symbol" && VT_LABELS.test(l.id)).map(l => {
@@ -580,12 +579,9 @@ function pinHtml(p, temp) {
   return `<div class="pin"${shift}><div class="pt"></div><div class="lbl"><span>${esc(p.name)}</span>${temp != null ? Math.round(temp) + "°" : ""}</div></div>`;
 }
 
-// One label per monitored area on the USA map: "Streamwood 41° · Naperville 42°".
+// One label per monitored area on the USA map: "Streamwood · Naperville" (temps are on the tiles above).
 function cityTagHtml(loc) {
-  const parts = [loc, ...(loc.extra || [])].map(p => {
-    const t = state.wx[p.id]?.current?.temperature_2m;
-    return `<span>${esc(p.name)}</span>${t != null ? Math.round(t) + "°" : ""}`;
-  });
+  const parts = [loc, ...(loc.extra || [])].map(p => esc(p.name));
   return `<div class="city-tag">${parts.join("<em>·</em>")}</div>`;
 }
 
@@ -962,9 +958,6 @@ function renderTiles() {
     for (const [pid, mk] of Object.entries(m.markers)) {
       const p = ALL_POINTS.find(x => x.id === pid), d = state.wx[pid];
       mk.setIcon(L.divIcon({ className: "", html: pinHtml(p, d?.current?.temperature_2m), iconSize: [0, 0] }));
-    }
-    for (const [lid, mk] of Object.entries(m.cityTags)) {
-      mk.setIcon(L.divIcon({ className: "", html: cityTagHtml(LOCATIONS.find(l => l.id === lid)), iconSize: [0, 0] }));
     }
     const d = state.wx[m.loc.id];
     if (d?.current) {
